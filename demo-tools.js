@@ -9,7 +9,8 @@
   var NAMES = { '': 'Hostel home', 'rooms/': 'Hostel rooms', 'privacy/': 'Privacy', 'terms/': 'Terms', 'taoscooter/': 'Tao Scooters home', 'taoscooter/faq/': 'Tao Scooters: rental info', 'taoscooter/safety/': 'Tao Scooters: ride safe', 'admin/': 'Admin preview' };
   var PAGE = NAMES[rel] || rel || 'Page';
   var S; try { S = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { S = {}; }
-  S.edits = S.edits || []; S.notes = S.notes || []; S.xs = S.xs || [];
+  S.edits = S.edits || []; S.notes = S.notes || []; S.xs = S.xs || []; S.draw = S.draw || [];
+  var DESKTOP = window.matchMedia('(hover: hover) and (pointer: fine)').matches, DRAW = { arrow: 1, pen: 1 };
   var save = function () { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} count(); queue(); };
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var IGNORE = '#dt,#dt-panel,#dt-hint,.dt-note,#demo-bar,#consent';
@@ -35,21 +36,22 @@
 
   /* ---------- toolbar ---------- */
   var bar = document.createElement('div'); bar.id = 'dt';
-  bar.innerHTML = '<button data-m="edit" title="Click any text and type"><b>✎</b>Edit text<br>แก้ข้อความ</button><button data-m="note" title="Click where you want a sticky note"><b>📝</b>Sticky note<br>โน้ต</button><button data-m="x" title="Click a section or item you do not want"><b>✗</b>Remove<br>ไม่เอา</button><button data-m="list"><b>📋</b>My list<br>รายการ<i>0</i></button>';
+  bar.innerHTML = (DESKTOP ? '<button data-m="arrow" title="Drag to point at something"><b>➜</b>Arrow<br>ลูกศร</button><button data-m="pen" title="Drag to draw"><b>〰</b>Draw<br>วาด</button><button data-m="undo" title="Undo last drawing"><b>↶</b>Undo<br>ย้อนกลับ</button>' : '') + '<button data-m="edit" title="Click any text and type"><b>✎</b>Edit text<br>แก้ข้อความ</button><button data-m="note" title="Click where you want a sticky note"><b>📝</b>Sticky note<br>โน้ต</button><button data-m="x" title="Click a section or item you do not want"><b>✗</b>Remove<br>ไม่เอา</button><button data-m="list"><b>📋</b>My list<br>รายการ<i>0</i></button>';
   document.body.appendChild(bar);
   var hint = document.createElement('div'); hint.id = 'dt-hint'; hint.hidden = true; document.body.appendChild(hint);
-  var HINTS = { edit: 'Click any text and type. Click "Edit text" again to stop. · คลิกข้อความแล้วพิมพ์ได้เลย', note: 'Click where you want the sticky note. · คลิกตรงที่อยากแปะโน้ต', x: 'Click what you do NOT want (red X). Click again to undo. · คลิกส่วนที่ไม่เอา' };
+  var HINTS = { arrow: 'Drag to draw an arrow. Esc to stop. · ลากเพื่อชี้', pen: 'Drag to draw. Esc to stop. · กดค้างแล้วลากเพื่อวาด', edit: 'Click any text and type. Click "Edit text" again to stop. · คลิกข้อความแล้วพิมพ์ได้เลย', note: 'Click where you want the sticky note. · คลิกตรงที่อยากแปะโน้ต', x: 'Click what you do NOT want (red X). Click again to undo. · คลิกส่วนที่ไม่เอา' };
   var mode = null;
-  var count = function () { var n = S.edits.length + S.notes.length + S.xs.length; $('#dt [data-m=list] i').textContent = n; $('#dt [data-m=list] i').hidden = !n; };
+  var count = function () { var n = S.edits.length + S.notes.length + S.xs.length + (S.draw || []).length; $('#dt [data-m=list] i').textContent = n; $('#dt [data-m=list] i').hidden = !n; };
   function setMode(m) {
     mode = mode === m ? null : m;
     document.body.classList.toggle('dt-edit', mode === 'edit'); document.body.classList.toggle('dt-x', mode === 'x'); document.body.classList.toggle('dt-note', mode === 'note');
+    document.body.classList.toggle('dt-draw', !!DRAW[mode]);
     Array.prototype.forEach.call(document.querySelectorAll('[data-dt-ce]'), function (e) { e.removeAttribute('contenteditable'); e.removeAttribute('data-dt-ce'); });
     if (mode === 'edit') Array.prototype.forEach.call(document.querySelectorAll(EDITABLE), function (e) { if (editable(e)) { if (e.dataset.dtOrig === undefined) e.dataset.dtOrig = e.textContent; e.setAttribute('contenteditable', 'true'); e.setAttribute('data-dt-ce', ''); } });
     Array.prototype.forEach.call(bar.querySelectorAll('button[data-m]'), function (b) { b.classList.toggle('on', b.dataset.m === mode); });
     hint.hidden = !mode; hint.textContent = HINTS[mode] || '';
   }
-  bar.addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; if (b.dataset.m === 'list') { setMode(null); openPanel(); } else setMode(b.dataset.m); });
+  bar.addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; if (b.dataset.m === 'undo') { for (var k = S.draw.length - 1; k >= 0; k--) if (S.draw[k].page === PAGE) { S.draw.splice(k, 1); save(); render(); break; } return; } if (b.dataset.m === 'list') { setMode(null); openPanel(); } else setMode(b.dataset.m); });
 
   /* ---------- clicks while a tool is on ---------- */
   document.addEventListener('click', function (e) {
@@ -106,25 +108,79 @@
     S.edits.forEach(function (x) { (pages[x.page] = pages[x.page] || []).push('CHANGE TEXT' + (x.label ? ' (near "' + x.label + '")' : '') + ': "' + clip(x.before, 80) + '"  ->  "' + clip(x.after, 120) + '"'); });
     S.xs.forEach(function (x) { (pages[x.page] = pages[x.page] || []).push('REMOVE (X): ' + x.label + (x.where ? '  [in "' + x.where + '"]' : '')); });
     S.notes.forEach(function (x) { (pages[x.page] = pages[x.page] || []).push('NOTE' + (x.where ? ' (near "' + x.where + '")' : '') + ': ' + (x.text || '(empty)')); });
+    (S.draw || []).forEach(function (x) { (pages[x.page] = pages[x.page] || []).push((x.type === 'arrow' ? 'ARROW' : 'DRAWING') + (x.where ? ' (near "' + x.where + '")' : '') + ': see it on a computer'); });
     Object.keys(pages).forEach(function (p) { out.push('== ' + p + ' =='); pages[p].forEach(function (l) { out.push('- ' + l); }); out.push(''); });
     return out.join('\n').trim();
   }
   function openPanel() {
     var t = lines(), esc = function (s) { return String(s).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); };
-    var items = [].concat(S.edits.map(function (x, i) { return ['edits', i, x.page + ' · changed text: ' + clip(x.after, 60)]; }), S.xs.map(function (x, i) { return ['xs', i, x.page + ' · remove: ' + x.label]; }), S.notes.map(function (x, i) { return ['notes', i, x.page + ' · note: ' + clip(x.text || '(empty)', 60)]; }));
+    var items = [].concat(S.edits.map(function (x, i) { return ['edits', i, x.page + ' · changed text: ' + clip(x.after, 60)]; }), S.xs.map(function (x, i) { return ['xs', i, x.page + ' · remove: ' + x.label]; }), S.notes.map(function (x, i) { return ['notes', i, x.page + ' · note: ' + clip(x.text || '(empty)', 60)]; }), (S.draw || []).map(function (x, i) { return ['draw', i, x.page + ' · ' + (x.type === 'arrow' ? 'arrow ลูกศร' : 'drawing ภาพวาด') + (x.where ? ' (' + x.where + ')' : '')]; }));
     panel.innerHTML = '<div><h2>My list · รายการของฉัน</h2><p>' + (SYNC_URL ? 'Shared live with everyone who opens this demo. · ทุกคนที่เปิดเว็บนี้เห็นร่วมกัน' : 'Saved only in this browser. · บันทึกในเครื่องนี้เท่านั้น') + '</p>' + (items.length ? '<ul>' + items.map(function (x) { return '<li>' + esc(x[2]) + ' <button data-k="' + x[0] + '" data-i="' + x[1] + '" title="Remove from list">✕</button></li>'; }).join('') + '</ul>' : '<p><b>Nothing yet.</b> Use ✎ Edit text, 📝 Sticky note or ✗ Remove first.</p>') +
       '<div class="row"><button class="go" data-a="copy">Copy all · ก๊อป</button><button data-a="dl">Download .txt</button>' + (t && t.length < 1500 ? '<a target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent('Nok website demo feedback\n\n' + t) + '">Send by WhatsApp</a>' : '') + '<button data-a="clear">Clear all</button><button data-a="close">Close · ปิด</button></div></div>';
     panel.hidden = false; panel.dataset.text = t;
   }
   panel.addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (e.target === panel) { panel.hidden = true; return; } if (!b) return;
-    if (b.dataset.k) { var it = S[b.dataset.k].splice(+b.dataset.i, 1)[0]; if (b.dataset.k === 'xs' && it.page === PAGE) { var el = find(it.path); if (el) el.removeAttribute('data-dt-x'); } save(); openPanel(); return; }
+    if (b.dataset.k) { var it = S[b.dataset.k].splice(+b.dataset.i, 1)[0]; if (b.dataset.k === 'xs' && it.page === PAGE) { var el = find(it.path); if (el) el.removeAttribute('data-dt-x'); } save(); render(); openPanel(); return; }
     var a = b.dataset.a;
     if (a === 'close') panel.hidden = true;
     if (a === 'copy') { var t = panel.dataset.text; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { b.textContent = 'Copied ✓'; }, function () { var ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); b.textContent = 'Copied ✓'; }); }
     if (a === 'dl') { var u = URL.createObjectURL(new Blob([panel.dataset.text || 'Nothing yet'], { type: 'text/plain' })), l = document.createElement('a'); l.href = u; l.download = 'nok-demo-feedback.txt'; l.click(); URL.revokeObjectURL(u); }
-    if (a === 'clear' && confirm('Delete your whole list? ลบทั้งหมดใช่ไหม')) { S = { edits: [], notes: [], xs: [] }; save(); location.reload(); }
+    if (a === 'clear' && confirm('Delete your whole list? ลบทั้งหมดใช่ไหม')) { S = { edits: [], notes: [], xs: [], draw: [] }; save(); location.reload(); }
   });
+
+  /* ---------- arrows and drawing (computer only) ---------- */
+  var render = function () {};
+  if (DESKTOP) {
+    var NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), live = null;
+    svg.setAttribute('style', 'position:absolute;left:0;top:0;z-index:110;pointer-events:none;overflow:hidden'); svg.setAttribute('width', 0); svg.setAttribute('height', 0);
+    document.body.appendChild(svg);
+    st.textContent += 'body.dt-draw{cursor:crosshair;user-select:none}body.dt-draw *{cursor:crosshair!important}#dt *{cursor:pointer!important}';
+    var shape = function (type, pts) {   // pts are page pixels
+      var d = 'M' + pts.map(function (q) { return q[0] + ' ' + q[1]; }).join('L');
+      if (type === 'arrow') {
+        var a = pts[0], b = pts[pts.length - 1], g = Math.atan2(b[1] - a[1], b[0] - a[0]);
+        d += 'M' + (b[0] - 18 * Math.cos(g - .5)) + ' ' + (b[1] - 18 * Math.sin(g - .5)) + 'L' + b[0] + ' ' + b[1] + 'L' + (b[0] - 18 * Math.cos(g + .5)) + ' ' + (b[1] - 18 * Math.sin(g + .5));
+      }
+      var el = document.createElementNS(NS, 'path'); el.setAttribute('d', d); el.setAttribute('fill', 'none'); el.setAttribute('stroke', '#e00000'); el.setAttribute('stroke-width', '4'); el.setAttribute('stroke-linecap', 'round'); el.setAttribute('stroke-linejoin', 'round');
+      svg.appendChild(el); return el;
+    };
+    var box = function (el) { var r = el.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY, w: r.width || 1, h: r.height || 1 }; };
+    render = function () {
+      svg.textContent = ''; svg.setAttribute('width', 0); svg.setAttribute('height', 0);
+      var W = document.documentElement.scrollWidth, H = document.documentElement.scrollHeight; svg.setAttribute('width', W); svg.setAttribute('height', H);
+      (S.draw || []).forEach(function (x) {
+        if (x.page !== PAGE) return; var el = x.path ? find(x.path) : document.body; if (!el) return; var r = box(el);
+        shape(x.type, x.pts.map(function (q) { return [r.x + q[0] * r.w, r.y + q[1] * r.h]; }));
+      });
+    };
+    document.addEventListener('pointerdown', function (e) {
+      if (!DRAW[mode] || e.button !== 0 || e.target.closest(IGNORE)) return;
+      e.preventDefault();
+      var type = mode, anchor = e.target.closest('section,footer,header,main') || document.body, pts = [[e.pageX, e.pageY]];
+      var mv = function (m) {
+        var q = [m.pageX, m.pageY], z = pts[pts.length - 1];
+        if (type === 'arrow') pts[1] = q; else if (Math.hypot(q[0] - z[0], q[1] - z[1]) > 4) pts.push(q); else return;
+        if (live) live.remove(); live = shape(type, pts);
+      };
+      var up = function () {
+        removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); live = null;
+        var z = pts[pts.length - 1];
+        if (pts.length > 1 && (type === 'pen' || Math.hypot(z[0] - pts[0][0], z[1] - pts[0][1]) > 10)) {
+          var r = box(anchor);
+          S.draw = S.draw || [];
+          S.draw.push({ page: PAGE, type: type, path: anchor === document.body ? '' : path(anchor), where: where(anchor.querySelector('p') || anchor), pts: pts.map(function (q) { return [+((q[0] - r.x) / r.w).toFixed(4), +((q[1] - r.y) / r.h).toFixed(4)]; }) });
+          save();
+        }
+        render();
+      };
+      addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+    }, true);
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && DRAW[mode]) setMode(mode); });
+    addEventListener('load', render); addEventListener('resize', render);
+    if (window.ResizeObserver) new ResizeObserver(function () { render(); }).observe(document.body);
+    render();
+  }
 
   /* ---------- restore saved work on this page ---------- */
   S.edits.forEach(function (x) { if (x.page !== PAGE) return; var el = find(x.path); if (el && !el.children.length) { el.dataset.dtOrig = x.before; el.textContent = x.after; } });
