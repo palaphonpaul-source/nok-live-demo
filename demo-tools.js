@@ -23,7 +23,7 @@
 
   /* ---------- look ---------- */
   var st = document.createElement('style');
-  st.textContent = '#dt{position:fixed;right:8px;top:50%;transform:translateY(-50%);z-index:130;display:flex;flex-direction:column;gap:8px;font:600 11px/1.2 system-ui,sans-serif}' +
+  st.textContent = '#demo-bar a[href$="admin/"]{display:none}#dt{position:fixed;right:8px;top:50%;transform:translateY(-50%);z-index:130;display:flex;flex-direction:column;gap:8px;font:600 11px/1.2 system-ui,sans-serif}' +
     '#dt button{width:66px;padding:8px 4px;border:2px solid #111;background:#fff;color:#111;box-shadow:3px 3px 0 #111;cursor:pointer;font:inherit;position:relative}#dt button b{display:block;font-size:20px;line-height:1.1}#dt button.on{background:#ffd400}#dt button i{position:absolute;top:-8px;right:-8px;min-width:20px;padding:1px 4px;border-radius:99px;background:#d00;color:#fff;font-style:normal;font-size:11px}' +
     '#dt-hint{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);z-index:140;background:#111;color:#ffd400;padding:8px 16px;border-radius:99px;font:600 14px system-ui,sans-serif;max-width:92vw;text-align:center}' +
     'body.dt-edit [data-dt-ce]{outline:2px dashed #1a73e8;outline-offset:2px;cursor:text}body.dt-x :is(' + REMOVABLE + '):hover{outline:3px dashed #d00;outline-offset:-3px;cursor:crosshair}body.dt-note{cursor:copy}' +
