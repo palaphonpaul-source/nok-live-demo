@@ -2,13 +2,15 @@
    Everything is saved in THIS browser only (localStorage). Nothing is sent anywhere.
    Tools: Edit text, Sticky note, Remove (red X), My list (copy / download / clear). */
 (function () {
+  /* วาง Database URL ของ Firebase ระหว่างเครื่องหมาย ' ' เช่น 'https://xxxx.firebasedatabase.app' */
+  var SYNC_URL = 'https://dwdasdwasd-default-rtdb.asia-southeast1.firebasedatabase.app';
   var script = document.currentScript, base = new URL('.', script.src).pathname, KEY = 'nok-demo-feedback-v1';
   var rel = location.pathname.slice(base.length).replace(/index\.html$/, '');
   var NAMES = { '': 'Hostel home', 'rooms/': 'Hostel rooms', 'privacy/': 'Privacy', 'terms/': 'Terms', 'taoscooter/': 'Tao Scooters home', 'taoscooter/faq/': 'Tao Scooters: rental info', 'taoscooter/safety/': 'Tao Scooters: ride safe', 'admin/': 'Admin preview' };
   var PAGE = NAMES[rel] || rel || 'Page';
   var S; try { S = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { S = {}; }
   S.edits = S.edits || []; S.notes = S.notes || []; S.xs = S.xs || [];
-  var save = function () { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} count(); };
+  var save = function () { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} count(); queue(); };
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var IGNORE = '#dt,#dt-panel,#dt-hint,.dt-note,#demo-bar,#consent';
   var path = function (el) { var a = []; for (; el && el !== document.body; el = el.parentElement) a.unshift(el.tagName.toLowerCase() + ':nth-child(' + (Array.prototype.indexOf.call(el.parentElement.children, el) + 1) + ')'); return a.join('>'); };
@@ -110,7 +112,7 @@
   function openPanel() {
     var t = lines(), esc = function (s) { return String(s).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); };
     var items = [].concat(S.edits.map(function (x, i) { return ['edits', i, x.page + ' · changed text: ' + clip(x.after, 60)]; }), S.xs.map(function (x, i) { return ['xs', i, x.page + ' · remove: ' + x.label]; }), S.notes.map(function (x, i) { return ['notes', i, x.page + ' · note: ' + clip(x.text || '(empty)', 60)]; }));
-    panel.innerHTML = '<div><h2>My list · รายการของฉัน</h2><p>Saved only in this browser. Copy it and send it to us. · บันทึกในเครื่องนี้เท่านั้น ก๊อปแล้วส่งให้เรา</p>' + (items.length ? '<ul>' + items.map(function (x) { return '<li>' + esc(x[2]) + ' <button data-k="' + x[0] + '" data-i="' + x[1] + '" title="Remove from list">✕</button></li>'; }).join('') + '</ul>' : '<p><b>Nothing yet.</b> Use ✎ Edit text, 📝 Sticky note or ✗ Remove first.</p>') +
+    panel.innerHTML = '<div><h2>My list · รายการของฉัน</h2><p>' + (SYNC_URL ? 'Shared live with everyone who opens this demo. · ทุกคนที่เปิดเว็บนี้เห็นร่วมกัน' : 'Saved only in this browser. · บันทึกในเครื่องนี้เท่านั้น') + '</p>' + (items.length ? '<ul>' + items.map(function (x) { return '<li>' + esc(x[2]) + ' <button data-k="' + x[0] + '" data-i="' + x[1] + '" title="Remove from list">✕</button></li>'; }).join('') + '</ul>' : '<p><b>Nothing yet.</b> Use ✎ Edit text, 📝 Sticky note or ✗ Remove first.</p>') +
       '<div class="row"><button class="go" data-a="copy">Copy all · ก๊อป</button><button data-a="dl">Download .txt</button>' + (t && t.length < 1500 ? '<a target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent('Nok website demo feedback\n\n' + t) + '">Send by WhatsApp</a>' : '') + '<button data-a="clear">Clear all</button><button data-a="close">Close · ปิด</button></div></div>';
     panel.hidden = false; panel.dataset.text = t;
   }
@@ -130,4 +132,30 @@
   S.notes.forEach(function (n) { if (n.page === PAGE) drawNote(n); });
   count();
   if (!localStorage.getItem('nok-demo-tip')) { try { localStorage.setItem('nok-demo-tip', '1'); } catch (e) {} hint.hidden = false; hint.textContent = 'Try the 4 buttons on the right → · ลองกดปุ่มทางขวา'; setTimeout(function () { if (!mode) hint.hidden = true; }, 6000); }
+  /* ---------- live sync (Firebase Realtime Database, no library) ---------- */
+  var timer = null, incoming = null, sent = [];
+  function api() { return SYNC_URL.replace(/\/+$/, '') + '/nokdemo.json'; }
+  function send() {
+    clearTimeout(timer); timer = null; incoming = null;
+    var t = JSON.stringify(S); sent.push(t); if (sent.length > 30) sent.shift();
+    fetch(api(), { method: 'PUT', body: JSON.stringify(t), keepalive: true })
+      .then(function (r) { if (!r.ok) throw 0; })
+      .catch(function () { hint.hidden = false; hint.textContent = 'ซิงก์ไม่สำเร็จ · Sync failed'; });
+  }
+  function queue() { if (!SYNC_URL) return; clearTimeout(timer); timer = setTimeout(send, 400); }
+  if (SYNC_URL && window.EventSource) {
+    new EventSource(api()).addEventListener('put', function (e) {
+      var v = JSON.parse(e.data).data;
+      if (v === null) { if (S.edits.length + S.notes.length + S.xs.length) queue(); return; }
+      if (sent.indexOf(v) === -1) incoming = v;
+    });
+    window.addEventListener('pagehide', function () { if (timer) send(); });
+    setInterval(function () {   // wait until this person stops editing, then show the other person's changes
+      var a = document.activeElement;
+      if (incoming === null || timer || mode || !panel.hidden || (a && a.tagName === 'TEXTAREA')) return;
+      var v = incoming; incoming = null;
+      if (v === JSON.stringify(S)) return;
+      try { localStorage.setItem(KEY, v); if (localStorage.getItem(KEY) === v) location.reload(); } catch (err) {}
+    }, 1000);
+  }
 })();
